@@ -47,7 +47,9 @@ class SyncAiCatalogUseCase:
                 opencode_raw = await self._opencode_inspector.get_raw_models()
                 if opencode_raw:
                     evaluated_from_oc: list[CatalogModel] = []
+                    seen_by_provider: dict[str, set[str]] = {}
                     for raw in opencode_raw:
+                        seen_by_provider.setdefault(raw.provider, set()).add(raw.model_id)
                         opencode_supported = opencode_catalog.get(raw.provider, set())
                         existing = await self._repo.get_by_provider_and_model(raw.provider, raw.model_id)
                         existing_id = existing.id if existing else None
@@ -62,6 +64,8 @@ class SyncAiCatalogUseCase:
                     if evaluated_from_oc:
                         await self._repo.upsert_batch(evaluated_from_oc)
                         total_upserted += len(evaluated_from_oc)
+                        for prov, seen_ids in seen_by_provider.items():
+                            await self._repo.mark_unseen_as_retired(prov, seen_ids)
             except Exception:
                 _log.warning("sync_ai_catalog.opencode_query_failed", exc_info=True)
 

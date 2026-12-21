@@ -543,8 +543,9 @@ async def test_agents_md_content_and_structure() -> None:
         assert "vitest run" in content
         assert "next build" in content
 
-        # Assert — no detenerse hasta que todo esté verde
-        assert "completada" in content
+        # Assert — el pipeline lo ejecuta KOSMO porque bash está deshabilitado
+        assert "bash" in content
+        assert "automáticamente" in content
         assert "verde" in content
 
         # Assert — UI funcional y navegación
@@ -586,7 +587,7 @@ async def test_opencode_json_content_and_permissions() -> None:
 
         # Assert
         assert config["instructions"] == ["AGENTS.md"]
-        assert config["plugin"] == ["@dietrichgebert/ponytail"]
+        assert "plugin" not in config
 
         assert "kosmo-context" in config["mcp"]
         assert config["mcp"]["kosmo-context"]["url"] == "http://127.0.0.1:8000/mcp"
@@ -632,6 +633,7 @@ async def test_ensure_workspace_heals_missing_permissions_in_existing_opencode_j
         opencode_file = Path(ws.workspace_dir) / "opencode.json"
         legacy_cfg = {
             "instructions": ["AGENTS.md"],
+            "plugin": ["@dietrichgebert/ponytail"],
             "permission": {
                 "read": {"*": "allow"},
                 "edit": {"*": "allow"},
@@ -640,10 +642,11 @@ async def test_ensure_workspace_heals_missing_permissions_in_existing_opencode_j
         }
         opencode_file.write_text(json.dumps(legacy_cfg), encoding="utf-8")
 
-        # Second ensure_workspace call should heal insecure bash and missing external_directory
+        # Second ensure_workspace call should heal insecure bash, missing external_directory, and ponytail plugin
         await manager.ensure_workspace(project_id)
 
         healed_cfg = json.loads(opencode_file.read_text(encoding="utf-8"))
+        assert "plugin" not in healed_cfg
         assert healed_cfg["permission"]["read"] == {"*": "allow"}
         assert healed_cfg["permission"]["edit"] == {"*": "allow"}
         assert healed_cfg["permission"]["bash"] == "deny"

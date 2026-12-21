@@ -6,8 +6,13 @@ import pytest
 from kosmo.contracts.ai.ai_config import AIProvider, UserAiConfig
 from kosmo.contracts.auth.secrets import EncryptedSecret
 from kosmo.contracts.llm.ports import LLMResponse, PromptTemplate
-from kosmo.contracts.sdd.errors import AIProviderAuthError
-from kosmo.infrastructure.llm.dynamic_llm_client import DynamicUserLLMClient, current_user_id, mask_user_id
+from kosmo.contracts.sdd.errors import AIProviderAuthError, LLMInvocationError
+from kosmo.infrastructure.llm.dynamic_llm_client import (
+    DynamicUserLLMClient,
+    current_user_id,
+    map_ai_provider_error,
+    mask_user_id,
+)
 
 
 @pytest.fixture
@@ -364,3 +369,27 @@ async def test_dynamic_client_logs_masked_user_id_on_failure(dynamic_client, moc
         assert call_args[0] == "dynamic_llm_client.resolve_user_config_failed"
         assert call_kwargs["user_id"] == "usr_***7654"
         assert user_id not in str(call_kwargs)
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected_cls", "expected_status", "expected_snippet"),
+    [
+        (RuntimeError("503 UNAVAILABLE high demand"), LLMInvocationError, 503, "alta demanda"),
+        (RuntimeError("429 RESOURCE_EXHAUSTED rate limit"), LLMInvocationError, 429, "Límite temporal"),
+        (RuntimeError("insufficient_quota: check billing"), LLMInvocationError, 422, "créditos o cuota"),
+        (RuntimeError("401 invalid_api_key"), AIProviderAuthError, 422, "clave de API"),
+        (RuntimeError("model_not_found"), LLMInvocationError, 422, "no está disponible"),
+        (RuntimeError("context_length_exceeded"), LLMInvocationError, 422, "capacidad"),
+        (TimeoutError("timed out"), LLMInvocationError, 504, "tardó demasiado"),
+    ],
+)
+def test_map_ai_provider_error_classifies_common_failures(exc, expected_cls, expected_status, expected_snippet):
+    mapped = map_ai_provider_error(exc)
+    assert isinstance(mapped, expected_cls)
+    assert mapped.problem.status == expected_status
+    assert expected_snippet in mapped.problem.detail
+
+
+def test_map_ai_provider_error_leaves_unknown_error_untouched():
+    err = RuntimeError("unexpected bug")
+    assert map_ai_provider_error(err) is err

@@ -7,6 +7,7 @@ const http = require("node:http");
 const crypto = require("node:crypto");
 const path = require("node:path");
 const fs = require("node:fs");
+const os = require("node:os");
 const { spawn } = require("node:child_process");
 
 const socketPath = "/var/run/docker.sock";
@@ -15,12 +16,17 @@ const image = process.env.KOSMO_OPENCODE_IMAGE;
 const stack = process.env.KOSMO_STACK;
 const network = process.env.KOSMO_NETWORK;
 const workspaceRoot = process.env.KOSMO_WORKSPACES_HOST_PATH;
+const catalogPath = process.env.OPENCODE_CATALOG_PATH || "/usr/local/share/kosmo/opencode-catalog.json";
 const port = 8082;
 const maxJobs = 2;
 const leases = new Map();
 const leaseMillis = 90_000; // inactivity lease, NOT a job-duration limit
 
-if (!token || !image || !stack || !network || !path.posix.isAbsolute(workspaceRoot || "")) {
+function validWorkspaceRoot(value) {
+  return value === "auto" || path.posix.isAbsolute(value || "");
+}
+
+if (!token || !image || !stack || !network || !validWorkspaceRoot(workspaceRoot)) {
   throw new Error("OpenCode launcher configuration is incomplete");
 }
 
@@ -74,34 +80,39 @@ function writeSecret(containerId, filename, value) {
 }
 
 const labels = { "kosmo.opencode-job": "1", "kosmo.stack": stack };
-const defaultOpenCodeCatalog = {
-  openai: [
-    "gpt-6.1-terra", "gpt-6.1-terra-pro", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-luna",
-    "gpt-5.6", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini",
-    "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4"
-  ],
-  anthropic: [
-    "claude-opus-5-5", "claude-opus-5-5-fast", "claude-sonnet-5-5", "claude-haiku-5-5",
-    "claude-fable-5-1", "claude-opus-5", "claude-sonnet-5", "claude-opus-4-8", "claude-sonnet-4-6",
-    "claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5",
-    "claude-3-7-sonnet", "claude-3-7-sonnet-20250219",
-    "claude-3-5-sonnet", "claude-3-5-sonnet-20241022", "claude-3-5-sonnet-20240620",
-    "claude-3-5-haiku", "claude-3-5-haiku-20241022",
-    "claude-3-opus", "claude-3-opus-20240229",
-    "claude-3-sonnet", "claude-3-haiku",
-  ],
-  google: [
-    "gemini-4-argon", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
-    "gemini-3.5-flash-lite", "gemini-3.1-pro-preview", "gemini-3.1-flash-lite",
-    "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite",
-    "gemini-2.0-flash", "gemini-2.0-flash-exp",
-    "gemini-1.5-pro", "gemini-1.5-flash",
-    "gemini-3.1-pro",
-  ],
-  deepseek: [
-    "deepseek-v4-pro", "deepseek-flash", "deepseek-chat", "deepseek-reasoner",
-  ],
-};
+const providers = new Set(["openai", "anthropic", "google", "deepseek"]);
+
+function loadProviderCatalog(filePath = catalogPath) {
+  const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.all)) {
+    throw new Error("OpenCode catalog snapshot is malformed");
+  }
+  return {
+    all: parsed.all.filter((entry) => entry && typeof entry === "object" && providers.has(entry.id) && entry.models),
+  };
+}
+
+function toSupportedCatalog(providerPayload) {
+  const supported = {};
+  for (const entry of providerPayload.all || []) {
+    if (entry && providers.has(entry.id) && entry.models && typeof entry.models === "object") {
+      supported[entry.id] = Object.keys(entry.models);
+    }
+  }
+  return supported;
+}
+
+let resolvedWorkspaceRoot = workspaceRoot === "auto" ? null : workspaceRoot;
+async function resolveWorkspaceRoot() {
+  if (resolvedWorkspaceRoot) return resolvedWorkspaceRoot;
+  const self = await docker("GET", `/containers/${encodeURIComponent(os.hostname())}/json`);
+  const mount = Array.isArray(self.Mounts) ? self.Mounts.find((item) => item.Destination === "/workspaces") : null;
+  if (!mount || typeof mount.Source !== "string" || !path.posix.isAbsolute(mount.Source)) {
+    throw Object.assign(new Error("No se pudo resolver la ruta del volumen de workspaces."), { status: 503 });
+  }
+  resolvedWorkspaceRoot = mount.Source;
+  return resolvedWorkspaceRoot;
+}
 function containerFilters() {
   return encodeURIComponent(JSON.stringify({ label: Object.entries(labels).map(([k, v]) => `${k}=${v}`) }));
 }
@@ -129,7 +140,6 @@ async function reapAbandoned() {
 function validId(value) { return typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value); }
 function validModel(value) { return typeof value === "string" && /^[a-zA-Z0-9_.:-]{1,100}$/.test(value); }
 function validContainerId(value) { return typeof value === "string" && /^[a-f0-9]{64}$/.test(value); }
-const providers = new Set(["openai", "anthropic", "google", "deepseek"]);
 function ownedJobId(jobs, candidate) {
   const job = jobs.find((item) => item.Id === candidate);
   return job && validContainerId(job.Id) ? job.Id : null;
@@ -145,8 +155,8 @@ function workspaceReadError(error, missingMessage) {
   return Object.assign(new Error("No se pudo verificar el workspace del proyecto."), { status: 503 });
 }
 
-function buildJobConfig(input, password) {
-  const workspace = path.posix.join(workspaceRoot, input.project_id);
+function buildJobConfig(input, password, hostWorkspaceRoot = workspaceRoot) {
+  const workspace = path.posix.join(hostWorkspaceRoot, input.project_id);
   const configPath = path.posix.join(workspace, "opencode.json");
   return {
     Image: image,
@@ -156,6 +166,7 @@ function buildJobConfig(input, password) {
     Cmd: ["while [ ! -f /run/kosmo-secrets/ready ]; do sleep 0.2; done; exec /usr/local/bin/start-opencode"],
     Env: ["HOME=/home/node", `OPENCODE_SERVER_PASSWORD=${password}`,
       `OPENCODE_MODEL=${input.provider}/${input.model}`, `KOSMO_AI_PROVIDER=${input.provider}`,
+      "OPENCODE_DISABLE_MODELS_FETCH=1",
       "OPENCODE_PERMISSION={\"read\":{\"*\":\"allow\"},\"edit\":{\"*\":\"allow\"},\"bash\":\"deny\",\"external_directory\":\"deny\"}"],
     Labels: labels,
     HostConfig: {
@@ -164,7 +175,7 @@ function buildJobConfig(input, password) {
         `${workspace}:/workspaces/${input.project_id}:rw`,
         `${configPath}:/workspaces/${input.project_id}/opencode.json:ro`,
       ],
-      Memory: 1073741824,
+      Memory: 2147483648,
       NanoCpus: 1500000000,
       PidsLimit: 256,
       CapDrop: ["ALL"],
@@ -224,7 +235,7 @@ async function createJob(input) {
       "model" in projectConfig || "small_model" in projectConfig || "provider" in projectConfig) {
     throw Object.assign(new Error("El proyecto no puede sobrescribir el proveedor o modelo personal"), { status: 422 });
   }
-  const config = buildJobConfig(input, password);
+  const config = buildJobConfig(input, password, await resolveWorkspaceRoot());
   const created = await docker("POST", `/containers/create?name=${id}`, JSON.stringify(config));
   if (!validContainerId(created.Id)) throw new Error("Invalid Docker container ID");
   let stage = "start";
@@ -255,6 +266,15 @@ function reply(response, code, data) {
   response.end(JSON.stringify(data));
 }
 
+let providerCatalog = null;
+let supportedCatalog = null;
+function ensureCatalogLoaded() {
+  if (!providerCatalog) {
+    providerCatalog = loadProviderCatalog();
+    supportedCatalog = toSupportedCatalog(providerCatalog);
+  }
+}
+
 let creating = false;
 const server = http.createServer(async (request, response) => {
   if (request.url === "/health" && request.method === "GET") {
@@ -270,7 +290,12 @@ const server = http.createServer(async (request, response) => {
   }
   try {
     if (request.method === "GET" && request.url === "/catalog") {
-      return reply(response, 200, defaultOpenCodeCatalog);
+      ensureCatalogLoaded();
+      return reply(response, 200, supportedCatalog);
+    }
+    if (request.method === "GET" && request.url === "/provider") {
+      ensureCatalogLoaded();
+      return reply(response, 200, providerCatalog);
     }
     if (request.method === "POST" && request.url === "/jobs") {
       if (creating) return reply(response, 429, { error: "El lanzador está ocupado" });
@@ -316,9 +341,10 @@ const server = http.createServer(async (request, response) => {
 });
 
 if (require.main === module) {
+  ensureCatalogLoaded();
   setInterval(() => reapAbandoned().catch(() => {}), 30_000).unref();
   server.listen(port, "0.0.0.0");
 }
 
-module.exports = { defaultOpenCodeCatalog, buildJobConfig, secretExecArgs, validId, validModel, validContainerId,
-  ownedJobId, workspaceReadError };
+module.exports = { loadProviderCatalog, toSupportedCatalog, buildJobConfig, secretExecArgs, validId, validModel,
+  validContainerId, validWorkspaceRoot, ownedJobId, workspaceReadError };

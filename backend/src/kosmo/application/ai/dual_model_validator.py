@@ -17,7 +17,7 @@ class DualModelValidator:
         mid = model_id.lower()
         if any(kw in mid for kw in ("reasoner", "-thinking", "-deliberate")):
             return ModelTier.REASONING
-        if any(kw in mid for kw in ("sol", "opus", "gemini-4", "v4-pro")):
+        if any(kw in mid for kw in ("sol", "astra", "opus", "gemini-4", "v4-pro")):
             return ModelTier.FLAGSHIP
         if any(kw in mid for kw in ("luna", "-mini", "haiku", "flash-lite", "-lite", "-nano", "deepseek-flash")):
             return ModelTier.FAST
@@ -46,8 +46,8 @@ class DualModelValidator:
         if raw.shutdown_date and raw.shutdown_date <= datetime.now(UTC).date():
             is_deprecated = True
 
-        # Invariante: Solo activo si OpenCode lo acepta, tiene contexto suficiente y no está retirado
-        is_active = opencode_compatible and has_min_context and (not is_deprecated)
+        # Invariante: activo solo si OpenCode lo acepta, soporta tools, tiene contexto y no está retirado
+        is_active = opencode_compatible and has_min_context and raw.supports_tools and (not is_deprecated)
 
         # Invariante de seguridad: Modelos obsoletos 'o' de OpenAI no se activan
         if raw.provider == "openai" and any(raw.model_id.lower().startswith(p) for p in ("o1", "o3", "o4")):

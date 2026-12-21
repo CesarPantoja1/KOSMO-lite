@@ -34,12 +34,10 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=deps --chown=nextjs:nodejs /app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
 
-USER nextjs
-
 EXPOSE 3000
 
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 
-CMD ["node", "server.js"]
+CMD ["sh", "-c", "if [ \"$(id -u)\" = \"0\" ]; then mkdir -p /data && (chown -R nextjs:nodejs /data || true) && exec setpriv --reuid=1001 --regid=1001 --clear-groups node server.js; fi; exec node server.js"]
 

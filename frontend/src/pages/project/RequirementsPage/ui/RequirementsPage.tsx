@@ -45,6 +45,7 @@ const RequirementsPage = () => {
 	// Requisitos estado
 	const [isLoadingRequirements, setIsLoadingRequirements] = useState(false);
 	const hasRequirements = useRequirementsStore((s) => s.hasRequirements);
+	const setHasRequirements = useRequirementsStore((s) => s.setHasRequirements);
 	const currentRequirements = useRequirementsStore((s) => s.currentRequirements);
 	const getRequirements = useRequirementsStore((s) => s.getRequirements);
 	const saveRequirements = useRequirementsStore((s) => s.saveRequirements);
@@ -120,8 +121,12 @@ const RequirementsPage = () => {
 				setMarkdown(content);
 				setSavedContent(content);
 			} catch (err) {
-				if (!cancelled && (err as { status?: number }).status !== 404) {
-					toast.error(formatApiError(err, 'Error al cargar los requisitos'));
+				if (!cancelled) {
+					if ((err as { status?: number }).status === 404) {
+						setHasRequirements(selectedId, false);
+					} else {
+						toast.error(formatApiError(err, 'Error al cargar los requisitos'));
+					}
 				}
 			} finally {
 				if (!cancelled) setIsLoadingRequirements(false);
@@ -133,7 +138,7 @@ const RequirementsPage = () => {
 		return () => {
 			cancelled = true;
 		};
-	}, [selectedId, currentProject, currentRequirements, getRequirements]);
+	}, [selectedId, currentProject, currentRequirements, getRequirements, setHasRequirements]);
 
 	const handleSelectCharacteristic = (id: string) => {
 		if (id === selectedId) return;

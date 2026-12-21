@@ -14,7 +14,7 @@ from kosmo.contracts.auth import SecretCipher
 from kosmo.contracts.auth.context import current_user_id
 from kosmo.contracts.auth.secrets import EncryptedSecret
 from kosmo.contracts.llm.ports import LLMClient, LLMResponse, PromptTemplate, ToolCallRecord
-from kosmo.contracts.sdd.errors import AIProviderAuthError
+from kosmo.contracts.sdd.errors import AIProviderAuthError, LLMInvocationError
 from kosmo.infrastructure.llm.noop_adapter import NoopLLMClient
 from kosmo.infrastructure.llm.pydantic_ai_adapter import PydanticAILLMClient, StreamedTypedResult
 
@@ -31,11 +31,54 @@ _AUTH_ERROR_KEYWORDS = (
     "incorrect api key",
     "permission_denied",
     "permissiondenied",
-    "quota",
-    "insufficient_quota",
-    "credit",
     "401",
     "403",
+)
+
+_BILLING_ERROR_KEYWORDS = (
+    "insufficient_quota",
+    "billing",
+    "out of credits",
+    "credit balance",
+    "credit",
+    "payment required",
+    "quota",
+)
+
+_OVERLOADED_ERROR_KEYWORDS = (
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "capacity",
+)
+
+_RATE_LIMIT_ERROR_KEYWORDS = (
+    "rate_limit",
+    "rate limit",
+    "too many requests",
+    "resource_exhausted",
+)
+
+_MODEL_NOT_FOUND_KEYWORDS = (
+    "model_not_found",
+    "model not found",
+    "does not exist",
+)
+
+_CONTEXT_LENGTH_KEYWORDS = (
+    "context_length",
+    "maximum context",
+    "token limit",
+    "prompt is too long",
+    "too many tokens",
+)
+
+_TIMEOUT_ERROR_KEYWORDS = (
+    "timed out",
+    "readtimeout",
+    "connecttimeout",
+    "connecterror",
+    "timeouterror",
 )
 
 
@@ -51,12 +94,65 @@ def mask_user_id(user_id: str | None) -> str:
     return f"{cleaned[:4]}***{cleaned[-4:]}"
 
 
+def map_ai_provider_error(exc: Exception) -> Exception:
+    """Clasifica errores del proveedor LLM en excepciones con mensajes accionables."""
+    if isinstance(exc, (AIProviderAuthError, LLMInvocationError)):
+        return exc
+
+    status_code = getattr(exc, "status_code", None)
+    text = f"{type(exc).__name__} {exc}".lower()
+
+    if status_code == 402 or any(k in text for k in _BILLING_ERROR_KEYWORDS):
+        return LLMInvocationError(
+            status=422,
+            detail=(
+                "Tu cuenta del proveedor de IA no tiene créditos o cuota disponible. "
+                "Revisa tu facturación o cambia de proveedor en tu Perfil (pestaña IA)."
+            ),
+        )
+    if status_code in (401, 403) or any(k in text for k in _AUTH_ERROR_KEYWORDS):
+        return AIProviderAuthError()
+    if status_code in (503, 529) or any(k in text for k in _OVERLOADED_ERROR_KEYWORDS):
+        return LLMInvocationError(
+            status=503,
+            detail=(
+                "El modelo seleccionado tiene alta demanda en este momento. "
+                "Intenta de nuevo en unos minutos o cambia de modelo en tu Perfil (pestaña IA)."
+            ),
+        )
+    if status_code == 429 or any(k in text for k in _RATE_LIMIT_ERROR_KEYWORDS):
+        return LLMInvocationError(
+            status=429,
+            detail=(
+                "Límite temporal de solicitudes alcanzado en tu proveedor de IA. "
+                "Espera unos segundos e intenta de nuevo."
+            ),
+        )
+    if status_code == 404 or any(k in text for k in _MODEL_NOT_FOUND_KEYWORDS):
+        return LLMInvocationError(
+            status=422,
+            detail=(
+                "El modelo seleccionado no está disponible en tu cuenta. Elige otro modelo en tu Perfil (pestaña IA)."
+            ),
+        )
+    if any(k in text for k in _CONTEXT_LENGTH_KEYWORDS):
+        return LLMInvocationError(
+            status=422,
+            detail=(
+                "El contenido del proyecto excede la capacidad de este modelo. "
+                "Prueba con un modelo de mayor contexto en tu Perfil (pestaña IA)."
+            ),
+        )
+    if isinstance(exc, TimeoutError) or any(k in text for k in _TIMEOUT_ERROR_KEYWORDS):
+        return LLMInvocationError(
+            status=504,
+            detail=("El proveedor de IA tardó demasiado en responder. Intenta de nuevo o usa un modelo más rápido."),
+        )
+    return exc
+
+
 def is_ai_auth_error(exc: Exception) -> bool:
-    if isinstance(exc, AIProviderAuthError):
-        return True
-    err_str = str(exc).lower()
-    type_str = type(exc).__name__.lower()
-    return any(keyword in err_str or keyword in type_str for keyword in _AUTH_ERROR_KEYWORDS)
+    return isinstance(map_ai_provider_error(exc), AIProviderAuthError)
 
 
 def build_pydantic_ai_model(provider: str, model: str, api_key: str | None) -> object:
@@ -214,8 +310,9 @@ class DynamicUserLLMClient(LLMClient):
             try:
                 return await client.complete(prompt=prompt, temperature=temperature, max_tokens=max_tokens)
             except Exception as exc:
-                if is_ai_auth_error(exc):
-                    raise AIProviderAuthError() from exc
+                mapped = map_ai_provider_error(exc)
+                if mapped is not exc:
+                    raise mapped from exc
                 raise
 
     async def complete_json(
@@ -229,8 +326,9 @@ class DynamicUserLLMClient(LLMClient):
             try:
                 return await client.complete_json(prompt=prompt, temperature=temperature, max_tokens=max_tokens)
             except Exception as exc:
-                if is_ai_auth_error(exc):
-                    raise AIProviderAuthError() from exc
+                mapped = map_ai_provider_error(exc)
+                if mapped is not exc:
+                    raise mapped from exc
                 raise
 
     async def complete_typed[T](
@@ -250,8 +348,9 @@ class DynamicUserLLMClient(LLMClient):
                     max_tokens=max_tokens,
                 )
             except Exception as exc:
-                if is_ai_auth_error(exc):
-                    raise AIProviderAuthError() from exc
+                mapped = map_ai_provider_error(exc)
+                if mapped is not exc:
+                    raise mapped from exc
                 raise
 
     @property
@@ -278,8 +377,9 @@ class DynamicUserLLMClient(LLMClient):
                         max_tokens=max_tokens,
                     )
                 except Exception as exc:
-                    if is_ai_auth_error(exc):
-                        raise AIProviderAuthError() from exc
+                    mapped = map_ai_provider_error(exc)
+                    if mapped is not exc:
+                        raise mapped from exc
                     raise
         return ("", [])
 
@@ -303,8 +403,9 @@ class DynamicUserLLMClient(LLMClient):
                 ) as streamed:  # type: ignore[reportUnknownVariableType]
                     yield streamed  # type: ignore[reportReturnType]
             except Exception as exc:
-                if is_ai_auth_error(exc):
-                    raise AIProviderAuthError() from exc
+                mapped = map_ai_provider_error(exc)
+                if mapped is not exc:
+                    raise mapped from exc
                 raise
         else:
             result = await client.complete_typed(

@@ -51,25 +51,25 @@ SUPPORTED_PROVIDERS: tuple[AIProviderInfo, ...] = (
         value=AIProvider.OPENAI,
         label="OpenAI (ChatGPT)",
         models=(
-            AIModelInfo(id="o3", display_name="o3", tier="flagship"),
-            AIModelInfo(id="gpt-4o", display_name="GPT-4o", tier="balanced"),
-            AIModelInfo(id="gpt-4o-mini", display_name="GPT-4o Mini", tier="fast"),
+            AIModelInfo(id="gpt-6.1-sol", display_name="GPT-6.1 Sol", tier="flagship"),
+            AIModelInfo(id="gpt-6.1-terra", display_name="GPT-6.1 Terra", tier="balanced"),
+            AIModelInfo(id="gpt-6-luna", display_name="GPT-6 Luna", tier="fast"),
         ),
     ),
     AIProviderInfo(
         value=AIProvider.ANTHROPIC,
         label="Anthropic",
         models=(
-            AIModelInfo(id="claude-opus-5", display_name="Claude Opus 5", tier="flagship"),
-            AIModelInfo(id="claude-sonnet-5", display_name="Claude Sonnet 5", tier="balanced"),
-            AIModelInfo(id="claude-haiku-4-5", display_name="Claude Haiku 4.5", tier="fast"),
+            AIModelInfo(id="claude-opus-5-5", display_name="Claude Opus 5.5", tier="flagship"),
+            AIModelInfo(id="claude-sonnet-5-5", display_name="Claude Sonnet 5.5", tier="balanced"),
+            AIModelInfo(id="claude-haiku-5-5", display_name="Claude Haiku 5.5", tier="fast"),
         ),
     ),
     AIProviderInfo(
         value=AIProvider.GOOGLE,
         label="Google Gemini",
         models=(
-            AIModelInfo(id="gemini-3.1-pro", display_name="Gemini 3.1 Pro", tier="flagship"),
+            AIModelInfo(id="gemini-4-hydrogen", display_name="Gemini 4 Hydrogen", tier="flagship"),
             AIModelInfo(id="gemini-3.8-flash", display_name="Gemini 3.8 Flash", tier="balanced"),
             AIModelInfo(id="gemini-3.5-flash-lite", display_name="Gemini 3.5 Flash Lite", tier="fast"),
         ),
@@ -79,7 +79,7 @@ SUPPORTED_PROVIDERS: tuple[AIProviderInfo, ...] = (
         label="DeepSeek",
         models=(
             AIModelInfo(id="deepseek-v4-pro", display_name="DeepSeek V4 Pro", tier="flagship"),
-            AIModelInfo(id="deepseek-flash", display_name="DeepSeek Flash", tier="fast"),
+            AIModelInfo(id="deepseek-flash", display_name="DeepSeek V4.1 Flash 1017", tier="fast"),
         ),
     ),
 )

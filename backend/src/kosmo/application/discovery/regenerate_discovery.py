@@ -8,7 +8,7 @@ from kosmo.contracts.pipeline.orchestrator_ports import AgentPort
 from kosmo.contracts.pipeline.phase_contexts import DiscoveryRefinePhaseContext
 from kosmo.contracts.pipeline.phase_outputs import DiscoveryPhaseOutput
 from kosmo.contracts.sdd.document import RichTextDocument, SpecPhase
-from kosmo.contracts.sdd.errors import LLMInvocationError, ProjectNotFoundError
+from kosmo.contracts.sdd.errors import AIProviderAuthError, LLMInvocationError, ProjectNotFoundError
 from kosmo.contracts.sdd.feature import Feature
 from kosmo.contracts.sdd.ids import ProjectId
 from kosmo.contracts.sdd.repositories import (
@@ -97,6 +97,8 @@ class RegenerateDiscoveryUseCase:
                 project_id=input_data.project_id,
                 user_instructions=user_instructions,
             )
+        except (AIProviderAuthError, LLMInvocationError):
+            raise
         except Exception as exc:
             raise LLMInvocationError(
                 detail=f"Error al regenerar el documento de descubrimiento: {exc}",

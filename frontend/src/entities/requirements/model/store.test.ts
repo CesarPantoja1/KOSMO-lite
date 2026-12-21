@@ -100,6 +100,25 @@ describe('useRequirementsStore', () => {
 		// Assert
 		expect(content).toBe('## Generado');
 		expect(useRequirementsStore.getState().currentRequirements['f1']).toBe('## Generado');
+		expect(useRequirementsStore.getState().hasRequirements['f1']).toBe(true);
+	});
+
+	it('generateRequirements no marca hasRequirements cuando el documento está vacío', async () => {
+		// Arrange
+		api.generateRequirements.mockResolvedValue({
+			feature_id: 'f1',
+			feature_number: 2,
+			document_markdown: '',
+			total: 0,
+		});
+
+		// Act
+		const content = await useRequirementsStore.getState().generateRequirements('prj_01', 'f1');
+
+		// Assert
+		expect(content).toBe('');
+		expect(useRequirementsStore.getState().currentRequirements['f1']).toBeUndefined();
+		expect(useRequirementsStore.getState().hasRequirements['f1']).toBeUndefined();
 	});
 
 	it('deleteRequirements limpia el contenido, flag e historial del feature', async () => {

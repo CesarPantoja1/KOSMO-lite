@@ -59,6 +59,9 @@ def _build_processors(env: str) -> list[Processor]:
 def _configure_structlog(settings: Settings) -> None:
     log_level = getattr(logging, settings.log_level)
     logging.basicConfig(format="%(message)s", stream=sys.stdout, level=log_level)
+    # Evitar volcar URLs completas (p. ej. ?key= de Gemini) y trazas HTTP crudas en logs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
     structlog.configure(
         processors=_build_processors(settings.env),
