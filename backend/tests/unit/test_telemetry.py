@@ -345,3 +345,13 @@ async def test_request_logging_middleware_handles_http_request_and_context() -> 
     assert invoked_paths == ["/api/v1/health"]
     assert len(messages) == 2
     assert messages[0]["status"] == 200
+
+
+@pytest.mark.unit
+def test_configure_telemetry_silences_httpx_and_httpcore_loggers() -> None:
+    import logging
+
+    configure_telemetry(Settings(log_level="DEBUG"))
+
+    assert logging.getLogger("httpx").level == logging.WARNING
+    assert logging.getLogger("httpcore").level == logging.WARNING
