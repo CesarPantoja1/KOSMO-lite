@@ -13,5 +13,9 @@ scrape_configs:
       - targets: ['kosmo-node-exporter:9100']
 
   - job_name: 'cadvisor'
+    metric_relabel_configs:
+      - source_labels: [name]
+        regex: 'kosmo-.+'
+        action: keep
     static_configs:
       - targets: ['kosmo-cadvisor:8080']

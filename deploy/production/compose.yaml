@@ -1,9 +1,7 @@
 # KOSMO Production application stack (Oracle Cloud)
 #
-# This compose file updates only the public application path. It intentionally
-# shares the existing `kosmo` Compose project and `kosmo-network` with the
-# Oracle observability stack, so Grafana, Prometheus, Loki, Tempo, Promtail,
-# cAdvisor and node-exporter remain untouched by application deployments.
+# Application project: kosmo. Monitoring runs as kosmo-observability.
+# Only the external kosmo-network is shared. See README.md.
 
 services:
   frontend:

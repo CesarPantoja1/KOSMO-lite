@@ -1,0 +1,28 @@
+# Oracle reutiliza los datos existentes y solo expone Grafana por el túnel de Cloudflare.
+name: kosmo-observability
+
+services:
+  grafana:
+    ports: !reset []
+
+  cadvisor:
+    # Docker 29 usa el almacén de imágenes de containerd en Oracle.
+    image: ghcr.io/google/cadvisor:v0.61.1@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916
+    command:
+      - --containerd=/rootfs/run/containerd/containerd.sock
+      - --docker_only=true
+      - --store_container_labels=false
+
+volumes:
+  grafana_data:
+    external: true
+    name: kosmo_grafana_data
+  prometheus_data:
+    external: true
+    name: kosmo_prometheus_data
+  loki_data:
+    external: true
+    name: kosmo_loki_data
+  tempo_data:
+    external: true
+    name: kosmo_tempo_data
