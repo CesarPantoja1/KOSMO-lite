@@ -389,6 +389,8 @@ jobs:
              docker login ghcr.io --username "${{ vars.PRODUCTION_GHCR_USERNAME }}" --password-stdin
              install -d -m 0750 workspaces
              docker run --rm -v "$PWD/workspaces:/workspaces" alpine:3.22 chown -R 1000:1000 /workspaces
+             # Keep both Compose updates scoped to the application on this shared host.
+             export COMPOSE_REMOVE_ORPHANS=false
              docker compose -p kosmo -f compose.yaml config -q
              docker compose -p kosmo -f compose.yaml pull
              docker run --rm -v "$PWD/nginx.conf:/etc/nginx/nginx.conf:ro" nginx:alpine nginx -t
@@ -405,7 +407,7 @@ jobs:
                -v "$PWD/secrets/jwt_private.pem:/run/kosmo-secrets/jwt_private.pem:ro" \
                -v "$PWD/secrets/jwt_public.pem:/run/kosmo-secrets/jwt_public.pem:ro" \
                --entrypoint alembic "${{ needs.build-backend.outputs.api_image }}" upgrade head
-             docker compose -p kosmo -f compose.yaml up -d --remove-orphans
+             docker compose -p kosmo -f compose.yaml up -d
              # Health only checks Docker access; verify the launcher can actually
              # traverse the 0750 project workspace before declaring deployment healthy.
              docker exec kosmo-opencode-launcher node -e "require(\"node:fs\").readdirSync(\"/workspaces\")"

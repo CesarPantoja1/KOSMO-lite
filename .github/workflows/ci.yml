@@ -133,6 +133,9 @@ jobs:
       - name: Run actionlint
         uses: raven-actions/actionlint@v2
 
+      - name: Check production monitoring isolation
+        run: python3 deploy/production/test_observability.py
+
       - name: Test isolated OpenCode launcher
         run: node --test docker/opencode/launcher.test.js
 

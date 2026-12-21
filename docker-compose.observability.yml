@@ -1,6 +1,6 @@
 # Stack de Observabilidad KOSMO (Grafana LGTM + Exporters)
 #
-# Se ejecuta en un docker-compose separado conectándose a la red `kosmo-network`.
+# Para Oracle, usar también deploy/production/compose.oracle.yaml y su proyecto independiente.
 
 services:
   grafana:
@@ -50,6 +50,7 @@ services:
     command: -config.file=/etc/promtail/promtail-config.yml
     volumes:
       - ./observability/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - promtail_positions:/var/lib/promtail
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
@@ -95,6 +96,7 @@ volumes:
   grafana_data:
   prometheus_data:
   loki_data:
+  promtail_positions:
   tempo_data:
 
 networks:

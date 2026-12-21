@@ -11,12 +11,16 @@ groups:
         condition: A
         data:
           - refId: A
-            datasourceUid: Prometheus
+            datasourceUid: PBFA97CFB590B2093
             relativeTimeRange:
               from: 300
               to: 0
             model:
-              expr: sum(rate(http_requests_total{status=~"5.."}[5m])) > 0.1
+              expr: |
+                (sum(rate(http_requests_total{job="kosmo-backend",status=~"5.."}[5m])) or vector(0))
+                / clamp_min(sum(rate(http_requests_total{job="kosmo-backend"}[5m])), 1e-9) > bool 0.1
+              instant: true
+              range: false
               intervalMs: 1000
               maxDataPoints: 43200
         for: 5m
@@ -30,12 +34,14 @@ groups:
         condition: A
         data:
           - refId: A
-            datasourceUid: Prometheus
+            datasourceUid: PBFA97CFB590B2093
             relativeTimeRange:
               from: 300
               to: 0
             model:
-              expr: (1 - (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"})) * 100 > 80
+              expr: (1 - (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"})) * 100 > bool 80
+              instant: true
+              range: false
               intervalMs: 1000
               maxDataPoints: 43200
         for: 5m
