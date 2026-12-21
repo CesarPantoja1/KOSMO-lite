@@ -10,7 +10,7 @@ from kosmo.contracts.pipeline.phase_outputs import (
 )
 from kosmo.contracts.sdd.document import SpecPhase
 from kosmo.contracts.sdd.ears import EARSRequirement
-from kosmo.contracts.sdd.errors import LLMInvocationError
+from kosmo.contracts.sdd.errors import AIProviderAuthError, LLMInvocationError
 from kosmo.contracts.sdd.ids import FeatureId, ProjectId
 from kosmo.contracts.sdd.repositories import (
     FeatureRepository,
@@ -97,6 +97,8 @@ class GenerateEARSUseCase:
                 context=context,
                 project_id=input_data.project_id,
             )
+        except (AIProviderAuthError, LLMInvocationError):
+            raise
         except Exception as exc:
             raise LLMInvocationError(
                 detail=f"Error al generar requisitos EARS: {exc}",
@@ -106,6 +108,14 @@ class GenerateEARSUseCase:
         if not isinstance(phase_output, EARSPhaseOutput):
             raise LLMInvocationError(
                 detail="El agente no devolvió un EARSPhaseOutput válido.",
+                instance=f"/api/v1/projects/{input_data.project_id}/features/{input_data.feature_id}/requirements",
+            )
+
+        validation = phase_output.validation_result
+        if not validation.is_valid or not phase_output.requirements_markdown.strip():
+            detail = "; ".join(validation.errors) or "No se generaron requisitos."
+            raise LLMInvocationError(
+                detail=f"Los requisitos generados no cumplen la estructura válida: {detail}",
                 instance=f"/api/v1/projects/{input_data.project_id}/features/{input_data.feature_id}/requirements",
             )
 

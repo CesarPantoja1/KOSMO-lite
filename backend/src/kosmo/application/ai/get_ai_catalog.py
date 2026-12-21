@@ -73,13 +73,33 @@ class GetAiCatalogUseCase:
 
             # Ordenar de forma estable: nivel (FLAGSHIP -> BALANCED -> FAST),
             # fecha de lanzamiento descendente (modelos más recientes y capaces primero),
-            # y modelo canónico antes de variantes secundarias (-fast, -flex, etc.)
+            # variantes secundarias/preview/beta al final, y línea Sonnet antes de Fable
+            # en Anthropic para mantener el modelo equilibrado principal.
+            prov_models = [
+                m
+                for m in prov_models
+                if not any(
+                    kw in m.model_id.lower()
+                    for kw in ("healthcare", "image", "tts", "-live", "translate", "computer-use", "latest")
+                )
+            ]
+            if not prov_models:
+                continue
             prov_models.sort(key=lambda m: m.display_name)
-            prov_models.sort(key=lambda m: 1 if any(x in m.model_id for x in ("-fast", "-flex", "-ultrafast")) else 0)
+            prov_models.sort(
+                key=lambda m: (
+                    1
+                    if any(x in m.model_id for x in ("-fast", "-flex", "-ultrafast", "-pro", "-preview"))
+                    or (m.metadata_json or {}).get("status") == "beta"
+                    else 0
+                )
+            )
             prov_models.sort(
                 key=lambda m: str(m.metadata_json.get("release_date") or "") if m.metadata_json else "",
                 reverse=True,
             )
+            if p == "anthropic":
+                prov_models.sort(key=lambda m: 1 if "fable" in m.model_id.lower() else 0)
             prov_models.sort(key=lambda m: _TIER_ORDER.get(m.tier, 9))
 
             # Curaduría Estricta para Citizen Developers: exactamente 1 modelo óptimo por categoría canónica

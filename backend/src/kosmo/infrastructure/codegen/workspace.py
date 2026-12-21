@@ -113,7 +113,6 @@ def _generate_opencode_json(
     config = {
         "$schema": "https://opencode.ai/config.json",
         "instructions": ["AGENTS.md"],
-        "plugin": ["@dietrichgebert/ponytail"],
         "mcp": {
             "kosmo-context": {
                 "type": "remote",
@@ -321,10 +320,21 @@ class LocalWorkspaceManager(WorkspaceManagerPort, FileSystemReader, FileSystemWr
                     parsed: object = json.loads(opencode_file.read_text(encoding="utf-8"))
                     if isinstance(parsed, dict):
                         raw_cfg: dict[str, Any] = cast(dict[str, Any], parsed)
+                        cfg_updated = False
+                        plugins = raw_cfg.get("plugin")
+                        if isinstance(plugins, list):
+                            cleaned_plugins = [
+                                item for item in cast(list[object], plugins) if item != "@dietrichgebert/ponytail"
+                            ]
+                            if len(cleaned_plugins) != len(cast(list[object], plugins)):
+                                if cleaned_plugins:
+                                    raw_cfg["plugin"] = cleaned_plugins
+                                else:
+                                    raw_cfg.pop("plugin", None)
+                                cfg_updated = True
                         perms = raw_cfg.get("permission")
                         if isinstance(perms, dict):
                             cfg_perms: dict[str, Any] = cast(dict[str, Any], perms)
-                            cfg_updated = False
                             for perm_key in ("read", "edit"):
                                 if perm_key not in cfg_perms:
                                     cfg_perms[perm_key] = {"*": "allow"}
@@ -336,8 +346,8 @@ class LocalWorkspaceManager(WorkspaceManagerPort, FileSystemReader, FileSystemWr
                             if cfg_perms.get("websearch") != "allow":
                                 cfg_perms["websearch"] = "allow"
                                 cfg_updated = True
-                            if cfg_updated:
-                                opencode_file.write_text(json.dumps(raw_cfg, indent=2) + "\n", encoding="utf-8")
+                        if cfg_updated:
+                            opencode_file.write_text(json.dumps(raw_cfg, indent=2) + "\n", encoding="utf-8")
                 except Exception:
                     pass
 
@@ -359,6 +369,7 @@ class LocalWorkspaceManager(WorkspaceManagerPort, FileSystemReader, FileSystemWr
                         "npm rebuild better-sqlite3" not in cur_df
                         or "better-sqlite3" not in cur_df
                         or "python3 make g++" not in cur_df
+                        or "setpriv" not in cur_df
                     ):
                         needs_update = True
                 if needs_update:

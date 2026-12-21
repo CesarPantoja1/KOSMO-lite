@@ -270,3 +270,74 @@ async def test_job_normalizes_model_aliases_for_opencode(
     finally:
         current_user_id.reset(user_token)
         await client.aclose()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("provider", "model", "expected_provider"),
+    [
+        (AIProvider.OPENAI, "gpt-6.1-sol", "openai"),
+        (AIProvider.GOOGLE, "gemini-3.8-flash", "google"),
+    ],
+)
+async def test_job_forwards_openai_and_google_models(
+    cipher: FernetSecretCipher,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: AIProvider,
+    model: str,
+    expected_provider: str,
+) -> None:
+    config = UserAiConfig(
+        user_id="owner-3",
+        provider=provider,
+        model=model,
+        encrypted_api_key=cipher.encrypt(b"sk-test-key"),
+    )
+    client = make_client(config, cipher)
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if request.method == "POST" and request.url.path == "/jobs":
+            return httpx.Response(
+                201,
+                json={"job_id": "c" * 64, "base_url": "http://kosmo-oc-test:4096", "password": "pw"},
+            )
+        return httpx.Response(200, json={"ok": True})
+
+    await client._launcher.aclose()
+    client._launcher = httpx.AsyncClient(
+        base_url="http://launcher:8082",
+        transport=httpx.MockTransport(handler),
+        headers={"Authorization": "Bearer internal-token"},
+    )
+    validated: list[tuple[str, str]] = []
+
+    class FakeOpenCode:
+        def __init__(self, **kwargs: object) -> None:
+            pass
+
+        async def health_check(self) -> bool:
+            return True
+
+        async def validate_model(self, prov: str, mod: str) -> None:
+            validated.append((prov, mod))
+
+        async def aclose(self) -> None:
+            return None
+
+    monkeypatch.setattr(isolated_opencode, "OpenCodeHttpClient", FakeOpenCode)
+    user_token = current_user_id.set("owner-3")
+    try:
+        await client.start_job("/workspaces/prj_789")
+        await client.stop_job()
+        import json
+
+        payload = json.loads(calls[0].read().decode())
+        assert payload["provider"] == expected_provider
+        assert payload["model"] == model
+        assert validated == [(expected_provider, model)]
+    finally:
+        current_user_id.reset(user_token)
+        await client.aclose()

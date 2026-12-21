@@ -2,6 +2,9 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 
 process.env.OPENCODE_LAUNCHER_TOKEN = "test-only-token";
 process.env.KOSMO_OPENCODE_IMAGE = "example/opencode:fixed-sha";
@@ -9,22 +12,40 @@ process.env.KOSMO_STACK = "test";
 process.env.KOSMO_NETWORK = "kosmo-test-network";
 process.env.KOSMO_WORKSPACES_HOST_PATH = "/opt/kosmo/test/workspaces";
 
-const { defaultOpenCodeCatalog, buildJobConfig, secretExecArgs, validId, validModel, validContainerId, ownedJobId,
-  workspaceReadError } = require("./launcher");
+const { loadProviderCatalog, toSupportedCatalog, buildJobConfig, secretExecArgs, validId, validModel,
+  validContainerId, validWorkspaceRoot, ownedJobId, workspaceReadError } = require("./launcher");
 
-test("catalog exposes supported providers and canonical models", () => {
-  assert.ok(defaultOpenCodeCatalog.openai.includes("gpt-4o"));
-  assert.ok(defaultOpenCodeCatalog.anthropic.includes("claude-3-7-sonnet"));
-  assert.ok(defaultOpenCodeCatalog.google.includes("gemini-2.0-flash"));
-  assert.ok(defaultOpenCodeCatalog.deepseek.includes("deepseek-flash"));
+test("catalog loads from OpenCode snapshot and exposes /provider and /catalog shapes", () => {
+  const tmpFile = path.join(os.tmpdir(), `kosmo-oc-catalog-${process.pid}.json`);
+  fs.writeFileSync(tmpFile, JSON.stringify({
+    all: [
+      { id: "openai", name: "OpenAI", models: { "gpt-6.1-sol": { name: "GPT-6.1 Sol" } } },
+      { id: "anthropic", name: "Anthropic", models: { "claude-sonnet-5-5": { name: "Claude Sonnet 5.5" } } },
+      { id: "google", name: "Google", models: { "gemini-3.8-flash": { name: "Gemini 3.8 Flash" } } },
+      { id: "deepseek", name: "DeepSeek", models: { "deepseek-flash": { name: "DeepSeek Flash" } } },
+      { id: "unsupported", name: "Other", models: { "foo": {} } },
+    ],
+  }));
+  try {
+    const providerCatalog = loadProviderCatalog(tmpFile);
+    assert.equal(providerCatalog.all.length, 4);
+    const supported = toSupportedCatalog(providerCatalog);
+    assert.deepEqual(supported.openai, ["gpt-6.1-sol"]);
+    assert.deepEqual(supported.anthropic, ["claude-sonnet-5-5"]);
+    assert.deepEqual(supported.google, ["gemini-3.8-flash"]);
+    assert.deepEqual(supported.deepseek, ["deepseek-flash"]);
+    assert.equal(supported.unsupported, undefined);
+  } finally {
+    fs.rmSync(tmpFile, { force: true });
+  }
 });
 
-test("job mounts one project and never exposes provider key in Docker metadata", () => {
+test("job mounts one project, disables runtime models fetch, and never exposes provider key in Docker metadata", () => {
   const config = buildJobConfig(
     { project_id: "prj_123", provider: "deepseek", model: "deepseek-flash", api_key: "sk-sensitive" },
     "one-time-password",
   );
-  assert.equal(config.HostConfig.Memory, 1073741824);
+  assert.equal(config.HostConfig.Memory, 2147483648);
   assert.equal(config.HostConfig.NanoCpus, 1500000000);
   assert.equal(config.HostConfig.ReadonlyRootfs, true);
   assert.deepEqual(config.HostConfig.Binds, [
@@ -32,9 +53,18 @@ test("job mounts one project and never exposes provider key in Docker metadata",
     "/opt/kosmo/test/workspaces/prj_123/opencode.json:/workspaces/prj_123/opencode.json:ro",
   ]);
   assert.ok(config.Env.includes("OPENCODE_MODEL=deepseek/deepseek-flash"));
+  assert.ok(config.Env.includes("OPENCODE_DISABLE_MODELS_FETCH=1"));
   assert.ok(!JSON.stringify(config).includes("sk-sensitive"));
   assert.ok(!config.Env.some((value) => value.startsWith("DEEPSEEK_API_KEY=")));
   assert.ok(config.HostConfig.Tmpfs["/run/kosmo-secrets"].includes("size=1m"));
+});
+
+test("workspace root accepts POSIX absolute paths and explicit auto opt-in only", () => {
+  assert.equal(validWorkspaceRoot("/opt/kosmo/production/workspaces"), true);
+  assert.equal(validWorkspaceRoot("auto"), true);
+  assert.equal(validWorkspaceRoot("./workspaces"), false);
+  assert.equal(validWorkspaceRoot("C:\\projects\\KOSMO\\workspaces"), false);
+  assert.equal(validWorkspaceRoot(""), false);
 });
 
 test("secret injection uses stdin and mode 0600, never Docker metadata or arguments", () => {

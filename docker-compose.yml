@@ -3,7 +3,7 @@
 # Services:
 # - frontend: Next.js + Bun
 # - backend: FastAPI + uvicorn
-# - opencode: servidor headless OpenCode para generación de código
+# - opencode-launcher: lanzador aislado OpenCode (BYOK por usuario, igual que staging/producción)
 # - postgres: pgvector/Postgres for relational data and vector support
 # - redis: auth/session/rate-limit cache
 
@@ -92,9 +92,8 @@ services:
       API_VERSION: ${API_VERSION:-v1}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
 
-      OPENCODE_BASE_URL: http://opencode:4096
-      OPENCODE_SERVER_PASSWORD: ${OPENCODE_SERVER_PASSWORD:-kosmo-dev-password}
-      OPENCODE_MODEL: ${OPENCODE_MODEL:-deepseek/deepseek-flash}
+      OPENCODE_LAUNCHER_BASE_URL: http://opencode-launcher:8082
+      OPENCODE_LAUNCHER_TOKEN: ${OPENCODE_LAUNCHER_TOKEN:-kosmo-dev-launcher-token}
       OPENCODE_TIMEOUT_SECONDS: ${OPENCODE_TIMEOUT_SECONDS:-900.0}
       OPENCODE_READ_TIMEOUT_SECONDS: ${OPENCODE_READ_TIMEOUT_SECONDS:-900.0}
       OPENCODE_CONNECT_TIMEOUT_SECONDS: ${OPENCODE_CONNECT_TIMEOUT_SECONDS:-30.0}
@@ -116,6 +115,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      opencode-launcher:
+        condition: service_healthy
+    networks: [default, codegen]
     healthcheck:
       test:
         - CMD
@@ -128,35 +130,42 @@ services:
       start_period: 40s
     restart: unless-stopped
 
-  opencode:
-    image: node:22
-    container_name: kosmo-opencode
+  opencode-launcher:
+    build:
+      context: ./docker/opencode
+      dockerfile: Dockerfile
+    image: kosmo-opencode:dev
+    container_name: kosmo-opencode-launcher
     init: true
-    # Mismo UID que el backend (kosmo=1000) para que los archivos que genere el
-    # agente en /workspaces sean escribibles por la validación del backend.
-    user: '1000:1000'
-    ports:
-      - '${OPENCODE_PORT:-4096}:4096'
+    # Mismo modelo de aislamiento que staging/producción: UID 0 accede al socket Docker
+    # y GID 1000 lee /workspaces en modo solo lectura; cada implementación usa un contenedor
+    # efímero con la API key, proveedor y modelo del usuario.
+    user: "0:1000"
+    entrypoint: ["node", "/usr/local/bin/opencode-launcher.js"]
     environment:
-      HOME: /home/node
-      OPENCODE_SERVER_PASSWORD: ${OPENCODE_SERVER_PASSWORD:-kosmo-dev-password}
-      # Claves de proveedores LLM para que los agentes plan/build generen en local
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-${LLM_API_KEY:-}}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-${LLM_API_KEY:-}}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      OPENCODE_PERMISSION: '{"read":{"*":"allow"},"edit":{"*":"allow"},"bash":"deny","external_directory":"deny","websearch":"allow"}'
+      OPENCODE_LAUNCHER_TOKEN: ${OPENCODE_LAUNCHER_TOKEN:-kosmo-dev-launcher-token}
+      KOSMO_OPENCODE_IMAGE: kosmo-opencode:dev
+      KOSMO_STACK: development
+      KOSMO_NETWORK: kosmo_codegen
+      KOSMO_WORKSPACES_HOST_PATH: ${KOSMO_WORKSPACES_HOST_PATH:-auto}
     volumes:
-      - kosmo_workspaces:/workspaces
-    # Configura el password del servidor (clave server.password), el modelo LLM y
-    # arranca headless. opencode se instala en el home del usuario 1000 porque
-    # /usr/local (prefijo global por defecto) no es escribible por uid 1000.
-    command: >
-      sh -c 'npm install -g --prefix /home/node/opencode opencode-ai@latest &&
-            mkdir -p /home/node/.config/opencode &&
-            printf "{\"server\":{\"password\":\"%s\",\"model\":\"deepseek/deepseek-flash\"},\"permission\":{\"read\":{\"*\":\"allow\"},\"edit\":{\"*\":\"allow\"},\"bash\":\"deny\",\"external_directory\":\"deny\",\"websearch\":\"allow\"}}\n" "$${OPENCODE_SERVER_PASSWORD}" > /home/node/.config/opencode/opencode.json &&
-            export PATH=/home/node/opencode/bin:$$PATH &&
-            opencode serve --hostname 0.0.0.0 --port 4096'
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - kosmo_workspaces:/workspaces:ro
+    expose: ["8082"]
+    networks: [codegen]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: "0.5"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8082/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
     restart: unless-stopped
 
   redis:
@@ -198,6 +207,12 @@ services:
       retries: 10
       start_period: 10s
     restart: unless-stopped
+
+networks:
+  default:
+  codegen:
+    name: kosmo_codegen
+    driver: bridge
 
 volumes:
   frontend_node_modules:

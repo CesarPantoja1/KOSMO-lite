@@ -89,3 +89,28 @@ async def test_run_saves_incomplete_session_when_llm_fails() -> None:
     sessions = await memory.list_sessions(project_id)
     assert len(sessions) == 1
     assert sessions[0].is_completed is False
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_run_reraises_classified_provider_errors() -> None:
+    from kosmo.contracts.sdd.errors import LLMInvocationError
+
+    class _OverloadedLLM:
+        async def complete_typed(
+            self, prompt: Any, output_type: Any, temperature: float = 0.1, max_tokens: int = 4096
+        ) -> Any:  # noqa: ARG002
+            raise LLMInvocationError(status=503, detail="El modelo seleccionado tiene alta demanda.")
+
+    loop = _make_loop(_OverloadedLLM())
+
+    with pytest.raises(LLMInvocationError) as exc_info:
+        await loop.run(
+            make_discovery_mode(),
+            DiscoveryPhaseContext(project_name="Test", project_description="Test"),
+            skill_name="discovery_generate",
+            project_id=None,
+        )
+
+    assert exc_info.value.problem.status == 503
+    assert "alta demanda" in exc_info.value.problem.detail

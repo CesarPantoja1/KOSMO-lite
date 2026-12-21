@@ -8,7 +8,7 @@ from kosmo.contracts.pipeline.phase_outputs import (
     FeaturesPhaseOutput,
 )
 from kosmo.contracts.sdd.document import SpecPhase
-from kosmo.contracts.sdd.errors import LLMInvocationError
+from kosmo.contracts.sdd.errors import AIProviderAuthError, LLMInvocationError
 from kosmo.contracts.sdd.feature import Feature
 from kosmo.contracts.sdd.ids import ProjectId
 from kosmo.contracts.sdd.repositories import (
@@ -87,6 +87,8 @@ class GenerateFeaturesUseCase:
                 context=context,
                 project_id=input_data.project_id,
             )
+        except (AIProviderAuthError, LLMInvocationError):
+            raise
         except Exception as exc:
             raise LLMInvocationError(
                 detail=f"Error al generar características: {exc}",

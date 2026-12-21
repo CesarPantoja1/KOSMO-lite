@@ -139,6 +139,7 @@ class PostDeployService:
         await self._implementation_repo.save(impl)
 
         # Sincronización automática con GitHub si el proyecto cuenta con repositorio vinculado
+        github_just_synced = False
         if self._sync_github_repository is not None and self._project_repo is not None:
             try:
                 proj = await self._project_repo.by_id(feature.project_id)
@@ -165,6 +166,7 @@ class PostDeployService:
                         skip_validation=True,
                     )
                     sync_res = await self._sync_github_repository.execute(sync_cmd, effective_user_id)
+                    github_just_synced = True
                     await emit_event(
                         OpenCodeEvent(
                             event_type=OpenCodeEventType.BUILD_PROGRESS,
@@ -230,6 +232,7 @@ class PostDeployService:
                         deploy_cmd = OrchestrateCloudDeploymentCommand(
                             project_id=feature.project_id,
                             provider=existing_deploy.provider or DeploymentProvider.RAILWAY,
+                            skip_github_sync=github_just_synced,
                         )
                         deploy_res = await self._orchestrate_cloud_deployment.execute(principal_mock, deploy_cmd)
                         if self._deployment_worker is not None:

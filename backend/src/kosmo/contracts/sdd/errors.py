@@ -140,11 +140,12 @@ class LLMInvocationError(SpecError):
         *,
         detail: str,
         instance: str = "/api/v1/pipeline",
+        status: int = 502,
     ) -> None:
         problem = ProblemDetail(
             type="urn:kosmo:llm:invocation-error",
             title="Error de invocación al modelo de IA",
-            status=502,
+            status=status,
             detail=detail,
             instance=instance,
         )

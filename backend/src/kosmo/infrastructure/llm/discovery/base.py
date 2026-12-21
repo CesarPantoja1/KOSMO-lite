@@ -26,5 +26,11 @@ def is_excluded_model(model_id: str) -> bool:
         "instruct",
         "similarity",
         "search",
+        "-healthcare",
+        "-image",
+        "-live",
+        "-translate",
+        "computer-use",
+        "-latest",
     )
     return any(kw in mid for kw in excluded_keywords)

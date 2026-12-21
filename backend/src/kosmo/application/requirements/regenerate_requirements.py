@@ -9,6 +9,7 @@ from kosmo.contracts.pipeline.phase_contexts import RequirementsRefinePhaseConte
 from kosmo.contracts.pipeline.phase_outputs import EARSPhaseOutput
 from kosmo.contracts.sdd.document import SpecPhase
 from kosmo.contracts.sdd.errors import (
+    AIProviderAuthError,
     FeatureNotFoundError,
     LLMInvocationError,
     ProjectNotFoundError,
@@ -94,6 +95,8 @@ class RegenerateRequirementsUseCase:
                 project_id=input_data.project_id,
                 user_instructions=user_instructions,
             )
+        except (AIProviderAuthError, LLMInvocationError):
+            raise
         except Exception as exc:
             raise LLMInvocationError(
                 detail=f"Error al regenerar requisitos EARS: {exc}",

@@ -43,6 +43,7 @@ class OrchestrateCloudDeploymentCommand:
     provider: DeploymentProvider = DeploymentProvider.RAILWAY
     service_name: str | None = None
     environment_variables: dict[str, str] | None = None
+    skip_github_sync: bool = False
 
 
 DeployRailwayCommand = OrchestrateCloudDeploymentCommand
@@ -141,7 +142,7 @@ class OrchestrateCloudDeploymentUseCase:
 
         # La validación y el push deben terminar antes de disparar Railway: de otro
         # modo Railway compila un commit anterior sin el lockfile generado.
-        if self._sync_github_use_case is not None:
+        if self._sync_github_use_case is not None and not cmd.skip_github_sync:
             try:
                 sync_cmd = SyncGitHubRepositoryCommand(
                     project_id=cmd.project_id,

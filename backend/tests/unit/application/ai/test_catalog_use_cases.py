@@ -197,5 +197,80 @@ async def test_get_catalog_offline_fallback_seeds_complete_curated_models() -> N
     provider_map = {p.value: [m.id for m in p.models] for p in providers}
     assert provider_map["openai"] == ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"]
     assert provider_map["anthropic"] == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
-    assert provider_map["google"] == ["gemini-4-argon", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    assert provider_map["google"] == ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
     assert provider_map["deepseek"] == ["deepseek-v4-pro", "deepseek-flash"]
+
+
+@pytest.mark.asyncio
+async def test_get_catalog_excludes_healthcare_and_prefers_sonnet_over_fable() -> None:
+    repo = MagicMock(spec=AiCatalogRepository)
+    repo.list_active = AsyncMock(
+        return_value=[
+            CatalogModel(
+                id="o1",
+                provider="openai",
+                model_id="gpt-6.1-sol",
+                opencode_model_id="gpt-6.1-sol",
+                display_name="GPT-6.1 Sol",
+                tier=ModelTier.FLAGSHIP,
+                metadata_json={"release_date": "2026-09-29"},
+            ),
+            CatalogModel(
+                id="o2",
+                provider="openai",
+                model_id="gpt-6.1-sol-healthcare",
+                opencode_model_id="gpt-6.1-sol-healthcare",
+                display_name="GPT-6.1 Sol Healthcare",
+                tier=ModelTier.FLAGSHIP,
+                metadata_json={"release_date": "2026-11-24"},
+            ),
+            CatalogModel(
+                id="a1",
+                provider="anthropic",
+                model_id="claude-sonnet-5-5",
+                opencode_model_id="claude-sonnet-5-5",
+                display_name="Claude Sonnet 5.5",
+                tier=ModelTier.BALANCED,
+                metadata_json={"release_date": "2026-09-28"},
+            ),
+            CatalogModel(
+                id="a2",
+                provider="anthropic",
+                model_id="claude-fable-5-2",
+                opencode_model_id="claude-fable-5-2",
+                display_name="Claude Fable 5.2",
+                tier=ModelTier.BALANCED,
+                metadata_json={"release_date": "2026-11-09"},
+            ),
+        ]
+    )
+
+    providers = await GetAiCatalogUseCase(repo).execute()
+    provider_map = {p.value: [m.id for m in p.models] for p in providers}
+    assert provider_map["openai"] == ["gpt-6.1-sol"]
+    assert provider_map["anthropic"] == ["claude-sonnet-5-5"]
+
+
+@pytest.mark.asyncio
+async def test_sync_catalog_retires_unseen_opencode_models() -> None:
+    repo = MagicMock(spec=AiCatalogRepository)
+    repo.get_by_provider_and_model = AsyncMock(return_value=None)
+    repo.upsert_batch = AsyncMock()
+    repo.mark_unseen_as_retired = AsyncMock()
+
+    inspector = MagicMock(spec=OpenCodeCatalogInspector)
+    inspector.get_supported_models = AsyncMock(return_value={"openai": {"gpt-6.1-sol"}})
+    inspector.get_raw_models = AsyncMock(
+        return_value=[
+            RawDiscoveredModel(
+                provider="openai",
+                model_id="gpt-6.1-sol",
+                display_name="GPT-6.1 Sol",
+                context_window=1050000,
+            )
+        ]
+    )
+
+    result = await SyncAiCatalogUseCase(repo, inspector, []).execute()
+    assert result == {"upserted": 1, "active": 1}
+    repo.mark_unseen_as_retired.assert_awaited_once_with("openai", {"gpt-6.1-sol"})
