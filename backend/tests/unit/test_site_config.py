@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from kosmo.domain.codegen.site_config import format_site_config
+from kosmo.contracts.sdd.ux_context import BootstrapDesignTokens
+from kosmo.domain.codegen.site_config import format_design_tokens_ts, format_site_config
 
 pytestmark = pytest.mark.unit
 
@@ -57,3 +58,12 @@ def test_format_site_config_escapes_newlines_backslashes_and_control_characters(
     assert r'name: "Portal \\ Operaciones"' in content
     assert r'description: "Primera línea\nSegunda línea con \"comillas\" y \\ barra.\tFin"' in content
     assert content.count("\n") == 11
+
+
+def test_format_design_tokens_ts_defines_interfaces_without_self_import() -> None:
+    content = format_design_tokens_ts(BootstrapDesignTokens(), domain="dashboard")
+
+    assert 'import type { DesignTokens } from "./design-tokens"' not in content
+    assert "export interface DesignTokens {" in content
+    assert "export const designTokens: DesignTokens = {" in content
+    assert 'domain: "dashboard"' in content

@@ -243,6 +243,9 @@ def test_dockerfile_configuration_supports_native_addons() -> None:
     assert "--ignore-scripts" in dockerfile
     assert "npm rebuild better-sqlite3" in dockerfile
     assert "better-sqlite3" in dockerfile
+    assert "chown -R nextjs:nodejs /data" in dockerfile
+    assert "setpriv --reuid=1001 --regid=1001" in dockerfile
+    assert "\nUSER nextjs" not in dockerfile
 
 
 @pytest.mark.unit
@@ -287,6 +290,7 @@ async def test_local_workspace_manager_repairs_existing_workspace_dockerfile_and
         assert "npm rebuild better-sqlite3" in repaired_df
         assert "python3 make g++" in repaired_df
         assert "better-sqlite3" in repaired_df
+        assert "setpriv --reuid=1001 --regid=1001" in repaired_df
 
         repaired_nc = outdated_next_config.read_text(encoding="utf-8")
         assert "serverExternalPackages" in repaired_nc
