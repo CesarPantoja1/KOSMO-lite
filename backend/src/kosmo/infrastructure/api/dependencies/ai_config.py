@@ -51,15 +51,20 @@ def get_validate_ai_connection_use_case(request: Request) -> ValidateAIConnectio
     )
 
 
-def get_ai_catalog_use_case(request: Request) -> GetAiCatalogUseCase:
-    container = get_container(request)
-    inspector = HttpOpenCodeCatalogInspector(
-        base_url=container.settings.opencode_launcher_base_url or container.settings.opencode_base_url,
-        auth_token=(
-            container.settings.opencode_launcher_token.get_secret_value()
-            if container.settings.opencode_launcher_token
-            else None
-        ),
+def _build_opencode_inspector(container: AppContainer) -> HttpOpenCodeCatalogInspector:
+    launcher_url = container.settings.opencode_launcher_base_url
+    if launcher_url:
+        return HttpOpenCodeCatalogInspector(
+            base_url=launcher_url,
+            auth_token=(
+                container.settings.opencode_launcher_token.get_secret_value()
+                if container.settings.opencode_launcher_token
+                else None
+            ),
+            server_password=None,
+        )
+    return HttpOpenCodeCatalogInspector(
+        base_url=container.settings.opencode_base_url,
         server_username=container.settings.opencode_server_username,
         server_password=(
             container.settings.opencode_server_password.get_secret_value()
@@ -67,27 +72,17 @@ def get_ai_catalog_use_case(request: Request) -> GetAiCatalogUseCase:
             else None
         ),
     )
+
+
+def get_ai_catalog_use_case(request: Request) -> GetAiCatalogUseCase:
+    container = get_container(request)
     return GetAiCatalogUseCase(
         catalog_repo=container.repos.ai_catalog,
-        opencode_inspector=inspector,
+        opencode_inspector=_build_opencode_inspector(container),
     )
 
 
 def build_sync_ai_catalog_use_case(container: AppContainer) -> SyncAiCatalogUseCase:
-    inspector = HttpOpenCodeCatalogInspector(
-        base_url=container.settings.opencode_launcher_base_url or container.settings.opencode_base_url,
-        auth_token=(
-            container.settings.opencode_launcher_token.get_secret_value()
-            if container.settings.opencode_launcher_token
-            else None
-        ),
-        server_username=container.settings.opencode_server_username,
-        server_password=(
-            container.settings.opencode_server_password.get_secret_value()
-            if container.settings.opencode_server_password
-            else None
-        ),
-    )
     adapters = [
         OpenAIDiscoveryAdapter(),
         AnthropicDiscoveryAdapter(),
@@ -96,7 +91,7 @@ def build_sync_ai_catalog_use_case(container: AppContainer) -> SyncAiCatalogUseC
     ]
     return SyncAiCatalogUseCase(
         catalog_repo=container.repos.ai_catalog,
-        opencode_inspector=inspector,
+        opencode_inspector=_build_opencode_inspector(container),
         adapters=adapters,
     )
 

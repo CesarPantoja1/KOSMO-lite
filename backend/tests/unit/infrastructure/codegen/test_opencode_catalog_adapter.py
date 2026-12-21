@@ -125,3 +125,58 @@ async def test_inspector_extracts_raw_models_metadata() -> None:
         assert model.supports_vision is True
         assert model.is_deprecated is False
         assert "Basic " in calls[0].headers["Authorization"]
+
+
+@pytest.mark.asyncio
+async def test_inspector_filters_excluded_variants_and_uses_bearer_token() -> None:
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if request.url.path == "/provider":
+            return httpx.Response(
+                200,
+                json={
+                    "all": [
+                        {
+                            "id": "openai",
+                            "models": {
+                                "gpt-6.1-sol": {"name": "GPT-6.1 Sol", "status": "active"},
+                                "gpt-6.1-sol-healthcare": {"name": "GPT-6.1 Sol Healthcare", "status": "active"},
+                            },
+                        },
+                        {
+                            "id": "google",
+                            "models": {
+                                "gemini-3.8-flash": {"name": "Gemini 3.8 Flash", "status": "active"},
+                                "gemini-3.1-flash-lite-image": {"name": "Image", "status": "active"},
+                                "gemini-flash-latest": {"name": "Latest", "status": "active"},
+                            },
+                        },
+                        {
+                            "id": "anthropic",
+                            "models": {
+                                "claude-opus-4-5-20251101": {"name": "Dated", "status": "active"},
+                                "claude-sonnet-5-5": {"name": "Claude Sonnet 5.5", "status": "active"},
+                            },
+                        },
+                    ]
+                },
+            )
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(transport=transport, base_url="http://launcher") as client:
+        inspector = HttpOpenCodeCatalogInspector(
+            auth_token="launcher-secret",
+            server_password=None,
+            client=client,
+        )
+        raw_models = await inspector.get_raw_models()
+
+    assert {(m.provider, m.model_id) for m in raw_models} == {
+        ("openai", "gpt-6.1-sol"),
+        ("google", "gemini-3.8-flash"),
+        ("anthropic", "claude-sonnet-5-5"),
+    }
+    assert calls[0].headers["Authorization"] == "Bearer launcher-secret"

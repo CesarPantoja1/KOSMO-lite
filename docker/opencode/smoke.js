@@ -13,13 +13,29 @@ const stack = process.env.KOSMO_STACK;
 const fakeKey = "kosmo-smoke-no-provider-call";
 const launcherUrl = "http://127.0.0.1:8082";
 
+const expectedModels = {
+  openai: "gpt-6.1-sol",
+  anthropic: "claude-opus-5-5",
+  google: "gemini-3.8-flash",
+  deepseek: "deepseek-flash",
+};
+
 if (!/^prj_smoke_[a-zA-Z0-9_-]{1,80}$/.test(projectId) || !token ||
-    (!suppliedProjectId && stack !== "production" && stack !== "staging")) {
+    (!suppliedProjectId && stack !== "production" && stack !== "staging" && stack !== "development")) {
   throw new Error("OpenCode smoke configuration is incomplete");
 }
 
+function assertProviderCatalog(catalog, label) {
+  if (!Array.isArray(catalog.all)) throw new Error(`${label} provider catalog is malformed`);
+  for (const [providerId, modelId] of Object.entries(expectedModels)) {
+    if (!catalog.all.some((entry) => entry.id === providerId && entry.models && entry.models[modelId])) {
+      throw new Error(`${label} is missing ${providerId}/${modelId}`);
+    }
+  }
+}
+
 function createFixture() {
-  const backendName = stack === "production" ? "kosmo-backend" : "kosmo-staging-backend";
+  const backendName = stack === "staging" ? "kosmo-staging-backend" : "kosmo-backend";
   execFileSync("/usr/local/bin/docker", ["exec", "-i", "--user", "1000:1000", backendName,
     "/opt/venv/bin/python", "-c", `
 from pathlib import Path
@@ -35,7 +51,7 @@ project.chmod(0o750)
 }
 
 function removeFixture() {
-  const backendName = stack === "production" ? "kosmo-backend" : "kosmo-staging-backend";
+  const backendName = stack === "staging" ? "kosmo-staging-backend" : "kosmo-backend";
   execFileSync("/usr/local/bin/docker", ["exec", "-i", "--user", "1000:1000", backendName,
     "/opt/venv/bin/python", "-c", `
 from pathlib import Path
@@ -59,6 +75,18 @@ async function launcherRequest(route, method = "GET", body) {
 }
 
 async function main() {
+  const launcherProviderRes = await launcherRequest("/provider");
+  if (!launcherProviderRes.ok) throw new Error(`Launcher /provider failed (${launcherProviderRes.status})`);
+  assertProviderCatalog(await launcherProviderRes.json(), "Launcher /provider");
+  const launcherCatalogRes = await launcherRequest("/catalog");
+  if (!launcherCatalogRes.ok) throw new Error(`Launcher /catalog failed (${launcherCatalogRes.status})`);
+  const launcherCatalog = await launcherCatalogRes.json();
+  for (const [providerId, modelId] of Object.entries(expectedModels)) {
+    if (!Array.isArray(launcherCatalog[providerId]) || !launcherCatalog[providerId].includes(modelId)) {
+      throw new Error(`Launcher /catalog is missing ${providerId}/${modelId}`);
+    }
+  }
+
   const created = await launcherRequest("/jobs", "POST", {
     project_id: projectId,
     provider: "deepseek",
@@ -83,13 +111,13 @@ async function main() {
           });
           if (!provider.ok) throw new Error(`OpenCode provider catalog failed (${provider.status})`);
           const catalog = await provider.json();
-          if (!Array.isArray(catalog.all)) throw new Error("OpenCode provider catalog is malformed");
-          if (!catalog.all.some((entry) => entry.id === "deepseek" && entry.models && entry.models["deepseek-flash"])) {
-            throw new Error("The smoke model is missing from OpenCode's provider catalog");
-          }
+          assertProviderCatalog(catalog, "OpenCode container /provider");
 
           const metadata = execFileSync("/usr/local/bin/docker", ["inspect", job.job_id], { encoding: "utf8" });
           if (metadata.includes(fakeKey)) throw new Error("Provider key leaked into Docker metadata");
+          if (!metadata.includes("OPENCODE_DISABLE_MODELS_FETCH=1")) {
+            throw new Error("Ephemeral OpenCode container is missing OPENCODE_DISABLE_MODELS_FETCH=1");
+          }
           const mode = execFileSync("/usr/local/bin/docker", ["exec", "--user", "1000:1000", job.job_id,
             "stat", "-c", "%u:%g %a", "/run/kosmo-secrets/provider-key"], { encoding: "utf8" }).trim();
           if (mode !== "1000:1000 600") throw new Error(`Provider key file has unsafe permissions: ${mode}`);

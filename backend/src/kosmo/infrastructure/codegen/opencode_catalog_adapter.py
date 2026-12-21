@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import re
 from typing import Any, cast
 
 import httpx
@@ -10,6 +9,7 @@ import structlog
 from kosmo.contracts.ai.catalog import RawDiscoveredModel
 from kosmo.contracts.sdd.codegen import OpenCodeCatalogInspector
 from kosmo.infrastructure.codegen.opencode_seed_catalog import OPENCODE_SEED_MODELS
+from kosmo.infrastructure.llm.discovery.base import is_excluded_model
 
 _log = structlog.get_logger(__name__)
 
@@ -147,7 +147,7 @@ class HttpOpenCodeCatalogInspector(OpenCodeCatalogInspector):
                     if not isinstance(m_data, dict):
                         continue
                     m_str_id = str(m_id)
-                    if bool(re.search(r"-\d{8}$", m_str_id)):
+                    if is_excluded_model(m_str_id):
                         continue
                     m_dict = cast("dict[str, Any]", m_data)
                     limit_raw = m_dict.get("limit")
@@ -159,7 +159,7 @@ class HttpOpenCodeCatalogInspector(OpenCodeCatalogInspector):
 
                     display_name = str(m_dict.get("name") or m_id)
                     status_str = str(m_dict.get("status", "active"))
-                    is_deprecated = status_str == "deprecated"
+                    is_deprecated = status_str in ("deprecated", "retired")
                     context_win = int(limit_dict.get("context") or 128000)
                     max_out = int(limit_dict.get("output") or 8192)
                     supports_tools = bool(cap_dict.get("toolcall", True))

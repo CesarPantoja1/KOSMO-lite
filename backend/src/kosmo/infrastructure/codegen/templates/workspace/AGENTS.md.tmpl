@@ -21,18 +21,15 @@ npx vitest run           # tests (suite completa)
 npx next build           # compilación de producción
 ```
 
-## Pipeline de validación (NON-NEGOTIABLE)
-Toda tarea termina ÚNICAMENTE cuando este pipeline está completamente en verde.
+## Pipeline de validación (ejecutado automáticamente por KOSMO)
+La herramienta `bash` está deshabilitada en este entorno aislado: **NO intentes ejecutar comandos de shell ni instalaciones**.
+Al finalizar tu turno de edición, KOSMO ejecutará automáticamente este pipeline de validación y, si algún paso falla, te devolverá los errores exactos para que los corrijas:
 1. `npx tsc --noEmit` — cero errores de tipos.
 2. `npx eslint .` — cero errores de lint.
 3. `npx vitest run` — todos los tests pasan.
 4. `npx next build` — la compilación de producción es exitosa.
 
-**Regla de cierre:** ejecuta las 4 validaciones tras cada cambio. Si alguna falla,
-corrige los errores y vuelve a ejecutar **desde el principio** del pipeline. No declares
-la tarea completada con validaciones en rojo, no dejes tests rotos "para después" y no
-entregues código que no compila. Si un test falla por una razón legítima (spec cambió),
-actualiza el test junto con la implementación y vuelve a validar.
+**Regla de cierre:** entrega los archivos completos y consistentes (tipos estrictos, imports válidos, tests y registro en `feature-registry.ts`) para que las 4 validaciones pasen sin dejar trabajo pendiente. Si recibes errores de validación en un turno de corrección, corrige la causa raíz en los archivos afectados sin omitir tests ni desactivar reglas.
 
 ## Skills disponibles (Cargar antes de codificar)
 - `.opencode/skills/kosmo-implementation/SKILL.md`: Clean Architecture y TypeScript.

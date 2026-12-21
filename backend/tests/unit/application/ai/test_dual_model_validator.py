@@ -112,7 +112,22 @@ def test_validator_classifies_tiers_correctly() -> None:
 
     # Act & Assert
     assert validator.classify_tier("claude-3-opus") == ModelTier.FLAGSHIP
+    assert validator.classify_tier("gpt-6.3-astra") == ModelTier.FLAGSHIP
+    assert validator.classify_tier("gemini-4-hydrogen") == ModelTier.FLAGSHIP
     assert validator.classify_tier("deepseek-reasoner") == ModelTier.REASONING
     assert validator.classify_tier("gpt-4o-mini") == ModelTier.FAST
     assert validator.classify_tier("gemini-1.5-flash") == ModelTier.BALANCED
     assert validator.classify_tier("claude-3-5-haiku") == ModelTier.FAST
+
+
+def test_validator_rejects_model_without_tool_support() -> None:
+    validator = DualModelValidator()
+    raw = RawDiscoveredModel(
+        provider="google",
+        model_id="gemini-3-pro-image",
+        display_name="Nano Banana Pro",
+        context_window=65536,
+        supports_tools=False,
+    )
+    model = validator.validate_and_classify(raw, {"gemini-3-pro-image"})
+    assert model.is_active is False
