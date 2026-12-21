@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
 from pydantic_ai.agent import Agent
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import Tool
 from tenacity import (
@@ -102,6 +103,18 @@ def _extract_balanced(text: str, start: int, open_char: str) -> str | None:
     return None
 
 
+def _is_temperature_unsupported(exc: Exception) -> bool:
+    return isinstance(exc, ModelHTTPError) and exc.status_code == 400 and "temperature" in str(exc.body or exc).lower()
+
+
+def _is_reasoning_tools_unsupported(exc: Exception) -> bool:
+    return (
+        isinstance(exc, ModelHTTPError)
+        and exc.status_code == 400
+        and "reasoning_effort" in str(exc.body or exc).lower()
+    )
+
+
 class PydanticAILLMClient:
     _DEFAULT_TIMEOUT_SECONDS = 120
     _MAX_AGENTS = 32
@@ -112,6 +125,44 @@ class PydanticAILLMClient:
         self._model = model
         self._agents: OrderedDict[str, Agent[Any]] = OrderedDict()
         self._retry_wait_seconds = retry_wait_seconds
+        self._supports_temperature = True
+        self._disable_reasoning_for_tools = False
+
+    def _model_settings(self, temperature: float, max_tokens: int, *, for_tools: bool = False) -> ModelSettings:
+        settings: ModelSettings = {"max_tokens": max_tokens}
+        if self._supports_temperature:
+            settings["temperature"] = temperature
+        if for_tools and self._disable_reasoning_for_tools:
+            settings["extra_body"] = {"reasoning_effort": "none"}
+        return settings
+
+    async def _run_agent(
+        self,
+        agent: Agent[Any],
+        user_prompt: str,
+        temperature: float,
+        max_tokens: int,
+        *,
+        for_tools: bool = False,
+    ) -> Any:
+        for _ in range(3):
+            try:
+                return await asyncio.wait_for(
+                    agent.run(
+                        user_prompt,
+                        model_settings=self._model_settings(temperature, max_tokens, for_tools=for_tools),
+                    ),
+                    timeout=self._DEFAULT_TIMEOUT_SECONDS,
+                )
+            except ModelHTTPError as exc:
+                if self._supports_temperature and _is_temperature_unsupported(exc):
+                    self._supports_temperature = False
+                    continue
+                if for_tools and not self._disable_reasoning_for_tools and _is_reasoning_tools_unsupported(exc):
+                    self._disable_reasoning_for_tools = True
+                    continue
+                raise
+        raise RuntimeError("Exceeded parameter compatibility retries for LLM call")
 
     async def _run_with_retry(self, coro_fn: Any) -> Any:
         wait_strategy = (
@@ -148,13 +199,7 @@ class PydanticAILLMClient:
         agent = self._get_agent(prompt.system_prompt)
 
         async def _call() -> Any:
-            return await asyncio.wait_for(
-                agent.run(
-                    prompt.user_prompt,
-                    model_settings=ModelSettings(temperature=temperature, max_tokens=max_tokens),
-                ),
-                timeout=self._DEFAULT_TIMEOUT_SECONDS,
-            )
+            return await self._run_agent(agent, prompt.user_prompt, temperature, max_tokens)
 
         result = await self._run_with_retry(_call)
 
@@ -229,13 +274,7 @@ class PydanticAILLMClient:
         agent: Agent[Any] = Agent(self._model, system_prompt=prompt.system_prompt, tools=pydantic_tools)  # type: ignore[reportCallIssue]
 
         async def _call() -> Any:
-            return await asyncio.wait_for(
-                agent.run(
-                    prompt.user_prompt,
-                    model_settings=ModelSettings(temperature=temperature, max_tokens=max_tokens),
-                ),
-                timeout=self._DEFAULT_TIMEOUT_SECONDS,
-            )
+            return await self._run_agent(agent, prompt.user_prompt, temperature, max_tokens, for_tools=True)
 
         result = await self._run_with_retry(_call)
 
@@ -264,12 +303,25 @@ class PydanticAILLMClient:
         # y no envíe tools/tool_choice. El JSON tipado se parsea al final con
         # la misma lógica que complete_typed (ver _parse_typed_output).
         agent = self._get_agent(prompt.system_prompt)
-        async with asyncio.timeout(self._DEFAULT_TIMEOUT_SECONDS):
-            async with agent.run_stream(  # type: ignore[reportUnknownMemberType]
-                prompt.user_prompt,
-                model_settings=ModelSettings(temperature=temperature, max_tokens=max_tokens),
-            ) as streamed:  # type: ignore[reportUnknownVariableType]
-                yield StreamedTypedResult(streamed, output_type)  # type: ignore[reportArgumentType]
+        async with asyncio.timeout(self._DEFAULT_TIMEOUT_SECONDS), AsyncExitStack() as stack:
+            try:
+                streamed = await stack.enter_async_context(
+                    agent.run_stream(  # type: ignore[reportUnknownMemberType]
+                        prompt.user_prompt,
+                        model_settings=self._model_settings(temperature, max_tokens),
+                    )
+                )
+            except ModelHTTPError as exc:
+                if not self._supports_temperature or not _is_temperature_unsupported(exc):
+                    raise
+                self._supports_temperature = False
+                streamed = await stack.enter_async_context(
+                    agent.run_stream(  # type: ignore[reportUnknownMemberType]
+                        prompt.user_prompt,
+                        model_settings=self._model_settings(temperature, max_tokens),
+                    )
+                )
+            yield StreamedTypedResult(streamed, output_type)  # type: ignore[reportArgumentType]
 
 
 class StreamedTypedResult[T]:

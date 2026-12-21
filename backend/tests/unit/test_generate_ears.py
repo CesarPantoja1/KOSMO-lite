@@ -327,3 +327,42 @@ async def test_generate_ears_raises_when_llm_fails() -> None:
     with pytest.raises(LLMInvocationError) as exc_info:
         await use_case.execute(GenerateEARSInput(project_id=ProjectId("prj_01"), feature_id=FeatureId("feat_01")))
     assert exc_info.value.problem.status == 502
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_generate_ears_rejects_empty_or_invalid_output_without_persisting() -> None:
+    # Arrange
+    project_repo = InMemoryProjectRepository()
+    doc_repo = InMemoryDocumentRepository()
+    feat_repo = InMemoryFeatureRepository()
+    req_repo = InMemoryRequirementRepository()
+    traceability = InMemoryTraceabilityRepository()
+    project = Project(
+        id=ProjectId("prj_01"),
+        name="Test Project",
+        slug="test-project",
+        description="Testing",
+        owner_id=UserId("usr_01"),
+    )
+    await project_repo.save(project)
+    await doc_repo.save_discovery(ProjectId("prj_01"), _make_discovery_document())
+    await feat_repo.save_many([_make_feature()])
+
+    empty_output = EARSPhaseOutput(
+        feature_id=FeatureId("feat_01"),
+        feature_number=1,
+        requirements=[],
+        requirements_markdown="",
+        validation_result=ValidationResult(is_valid=False, errors=["No se genero contenido"]),
+        generation_metadata=GenerationMetadata(llm_calls=0),
+    )
+    use_case = _make_uc(project_repo, doc_repo, feat_repo, req_repo, MockAgent(empty_output), traceability)
+
+    # Act & Assert
+    with pytest.raises(LLMInvocationError) as exc_info:
+        await use_case.execute(GenerateEARSInput(project_id=ProjectId("prj_01"), feature_id=FeatureId("feat_01")))
+    assert exc_info.value.problem.status == 502
+    assert "No se genero contenido" in exc_info.value.problem.detail
+    assert await req_repo.by_feature_id(FeatureId("feat_01")) is None
+    assert traceability.edges == []

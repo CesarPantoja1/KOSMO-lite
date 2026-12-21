@@ -55,14 +55,14 @@ describe('parseApiError', () => {
 });
 
 describe('formatApiError', () => {
-	it('incluye el trace_id en el mensaje', () => {
+	it('no incluye el trace_id en el mensaje visible al usuario', () => {
 		const error = new ApiError({
 			status: 409,
 			title: 'Sugerencia obsoleta',
 			traceId: 'trc_01',
 		});
 
-		expect(formatApiError(error, 'fallback')).toBe('Sugerencia obsoleta (trace_id: trc_01)');
+		expect(formatApiError(error, 'fallback')).toBe('Sugerencia obsoleta');
 	});
 
 	it('prioriza detail sobre title genérico cuando ambos están presentes', () => {
@@ -74,7 +74,7 @@ describe('formatApiError', () => {
 		});
 
 		expect(formatApiError(error, 'fallback')).toBe(
-			"Validación efímera fallida en el paso 'lint' (trace_id: 01a0b711c930f9f47e447b75d7120ae5)",
+			"Validación efímera fallida en el paso 'lint'",
 		);
 	});
 

@@ -6,7 +6,7 @@ from kosmo.contracts.pipeline.orchestrator_ports import AgentPort
 from kosmo.contracts.pipeline.phase_contexts import DiscoveryPhaseContext
 from kosmo.contracts.pipeline.phase_outputs import DiscoveryPhaseOutput
 from kosmo.contracts.sdd.document import RichTextDocument
-from kosmo.contracts.sdd.errors import LLMInvocationError
+from kosmo.contracts.sdd.errors import AIProviderAuthError, LLMInvocationError
 from kosmo.contracts.sdd.ids import ProjectId
 from kosmo.contracts.sdd.repositories import DocumentRepository, ProjectRepository
 
@@ -55,6 +55,8 @@ class GenerateDiscoveryUseCase:
                 context=context,
                 project_id=input_data.project_id,
             )
+        except (AIProviderAuthError, LLMInvocationError):
+            raise
         except Exception as exc:
             import structlog
 

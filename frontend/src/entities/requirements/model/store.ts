@@ -71,10 +71,12 @@ export const useRequirementsStore = create<RequirementsStore>()(
 			generateRequirements: async (projectId, featureId) => {
 				const data = await generateRequirementsApi(projectId, featureId);
 				const content = data.document_markdown;
-				set((state) => ({
-					currentRequirements: { ...state.currentRequirements, [featureId]: content },
-					hasRequirements: { ...state.hasRequirements, [featureId]: true },
-				}));
+				if (content) {
+					set((state) => ({
+						currentRequirements: { ...state.currentRequirements, [featureId]: content },
+						hasRequirements: { ...state.hasRequirements, [featureId]: true },
+					}));
+				}
 				return content;
 			},
 			deleteRequirements: async (projectId, featureId) => {

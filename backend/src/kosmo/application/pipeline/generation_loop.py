@@ -13,6 +13,7 @@ from kosmo.application.pipeline.tool_resolver import ToolResolver
 from kosmo.contracts.llm.ports import LLMClient, PromptTemplate
 from kosmo.contracts.pipeline.orchestrator_ports import PhaseMode
 from kosmo.contracts.pipeline.phase_outputs import GenerationMetadata, ValidationResult
+from kosmo.contracts.sdd.errors import AIProviderAuthError, LLMInvocationError
 from kosmo.contracts.sdd.ids import ProjectId
 
 _log = structlog.get_logger(__name__)
@@ -86,6 +87,8 @@ class GenerationLoop:
                     temperature=mode.temperature,
                     max_tokens=mode.max_tokens,
                 )
+            except (AIProviderAuthError, LLMInvocationError):
+                raise
             except Exception:
                 _log.warning("agent.llm_call_failed", skill_name=skill_name, iteration=iteration, exc_info=True)
                 break

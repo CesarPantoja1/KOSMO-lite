@@ -132,8 +132,7 @@ export function formatApiError(err: unknown, fallback: string): string {
 				'Tu clave de API de IA no es válida o ha expirado. Por favor, revísala y actualízala en tu Perfil (Pestaña IA).'
 			);
 		}
-		const base = err.detail ?? err.title ?? err.message;
-		return err.traceId ? `${base} (trace_id: ${err.traceId})` : base;
+		return err.detail ?? err.title ?? err.message;
 	}
 	if (err instanceof Error && err.message) {
 		const msgLower = err.message.toLowerCase();
